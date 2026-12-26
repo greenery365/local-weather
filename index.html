@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>兵庫県のお天気</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  :root {
+    --sky: #e8f2fb;
+    --card: #ffffff;
+    --ink: #1f2d3d;
+    --sub: #5b6b7c;
+    --line: #d9e3ee;
+    --accent: #1f6fb5;
+    --hot: #c8452f;
+    --cold: #2463a8;
+  }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--sky);
+    color: var(--ink);
+    font-family: "Hiragino Sans", "Yu Gothic UI", "Meiryo", system-ui, sans-serif;
+    line-height: 1.6;
+  }
+  main {
+    max-width: 640px;
+    margin: 0 auto;
+    padding: 20px 16px 32px;
+  }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  h2 { font-size: 1.1rem; margin: 0 0 12px; }
+  .lead { margin: 0 0 16px; color: var(--sub); font-size: 0.9rem; }
+
+  .picker {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+  .picker label { font-size: 0.95rem; }
+  .picker select, .picker button {
+    font: inherit;
+    min-height: 44px;
+    padding: 6px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--card);
+    color: var(--ink);
+  }
+  .picker button { cursor: pointer; color: var(--accent); }
+  .picker select:focus-visible, .picker button:focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 18px 16px;
+    margin-bottom: 16px;
+  }
+  .now-top {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+  .now-icon { font-size: 3.4rem; line-height: 1; }
+  .now-temp { font-size: 2.8rem; font-weight: 700; line-height: 1.1; }
+  .now-text { font-size: 1.15rem; }
+  .facts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin: 16px 0 0;
+  }
+  .facts div {
+    background: var(--sky);
+    border-radius: 10px;
+    padding: 8px 10px;
+    min-width: 0;
+  }
+  .facts dt { font-size: 0.8rem; color: var(--sub); }
+  .facts dd { margin: 0; font-size: 1.05rem; font-weight: 600; }
+  .updated { margin: 12px 0 0; font-size: 0.8rem; color: var(--sub); }
+
+  .days { list-style: none; margin: 0; padding: 0; }
+  .days li {
+    display: grid;
+    grid-template-columns: 5.2em 2em minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 0;
+    border-top: 1px solid var(--line);
+  }
+  .days li:first-child { border-top: none; }
+  .d-date { font-weight: 600; }
+  .d-icon { font-size: 1.5rem; text-align: center; }
+  .d-text { min-width: 0; font-size: 0.9rem; overflow-wrap: anywhere; }
+  .d-rain { display: block; color: var(--sub); font-size: 0.8rem; }
+  .d-temp { white-space: nowrap; font-weight: 600; }
+  .max { color: var(--hot); }
+  .min { color: var(--cold); }
+
+  .message { margin: 0; }
+  .error { color: #a3271a; }
+  footer { font-size: 0.8rem; color: var(--sub); }
+  footer a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>兵庫県のお天気</h1>
+  <p class="lead">今の天気と、この先1週間の予報です。</p>
+
+  <div class="picker">
+    <label for="place">場所</label>
+    <select id="place"></select>
+    <button type="button" id="reload">更新する</button>
+  </div>
+
+  <section class="card" aria-live="polite">
+    <h2 id="now-title">今の天気</h2>
+    <p class="message" id="now-message">読みこんでいます…</p>
+    <div id="now-body" hidden>
+      <div class="now-top">
+        <span class="now-icon" id="now-icon" aria-hidden="true"></span>
+        <div>
+          <div class="now-temp" id="now-temp"></div>
+          <div class="now-text" id="now-text"></div>
+        </div>
+      </div>
+      <dl class="facts">
+        <div><dt>体感の気温</dt><dd id="f-feel"></dd></div>
+        <div><dt>しつど</dt><dd id="f-hum"></dd></div>
+        <div><dt>風の強さ</dt><dd id="f-wind"></dd></div>
+        <div><dt>今ふっている雨・雪</dt><dd id="f-rain"></dd></div>
+      </dl>
+      <p class="updated" id="updated"></p>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>この先1週間</h2>
+    <ul class="days" id="days"></ul>
+  </section>
+
+  <footer>
+    天気のデータ:<a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>(無料・登録なし)
+  </footer>
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  // 兵庫県の主な場所(緯度・経度)
+  var PLACES = [
+    { id: "kobe",     name: "神戸市",     lat: 34.6913, lon: 135.1830 },
+    { id: "himeji",   name: "姫路市",     lat: 34.8154, lon: 134.6853 },
+    { id: "amagasaki",name: "尼崎市",     lat: 34.7333, lon: 135.4064 },
+    { id: "nishinomiya", name: "西宮市",  lat: 34.7376, lon: 135.3416 },
+    { id: "akashi",   name: "明石市",     lat: 34.6431, lon: 134.9972 },
+    { id: "sasayama", name: "丹波篠山市", lat: 35.0757, lon: 135.2191 },
+    { id: "toyooka",  name: "豊岡市",     lat: 35.5446, lon: 134.8201 },
+    { id: "sumoto",   name: "洲本市(淡路島)", lat: 34.3426, lon: 134.8953 }
+  ];
+  var STORAGE_KEY = "local-weather-place";
+  var WEEK = ["日", "月", "火", "水", "木", "金", "土"];
+
+  // 天気の番号(WMO コード)を、ことばと絵文字にする
+  function describe(code, isDay) {
+    var sun = isDay === 0 ? "🌙" : "☀️";
+    if (code === 0) return { text: "快晴", icon: sun };
+    if (code === 1) return { text: "晴れ", icon: isDay === 0 ? "🌙" : "🌤️" };
+    if (code === 2) return { text: "晴れときどきくもり", icon: "⛅" };
+    if (code === 3) return { text: "くもり", icon: "☁️" };
+    if (code === 45 || code === 48) return { text: "きり", icon: "🌫️" };
+    if (code >= 51 && code <= 57) return { text: "きり雨", icon: "🌦️" };
+    if (code === 61) return { text: "弱い雨", icon: "🌧️" };
+    if (code === 63) return { text: "雨", icon: "🌧️" };
+    if (code === 65) return { text: "強い雨", icon: "🌧️" };
+    if (code === 66 || code === 67) return { text: "こおる雨", icon: "🌧️" };
+    if (code === 71) return { text: "弱い雪", icon: "🌨️" };
+    if (code === 73) return { text: "雪", icon: "🌨️" };
+    if (code === 75) return { text: "強い雪", icon: "❄️" };
+    if (code === 77) return { text: "こな雪", icon: "🌨️" };
+    if (code >= 80 && code <= 82) return { text: "にわか雨", icon: "🌦️" };
+    if (code === 85 || code === 86) return { text: "にわか雪", icon: "🌨️" };
+    if (code === 95) return { text: "かみなり雨", icon: "⛈️" };
+    if (code === 96 || code === 99) return { text: "かみなりとひょう", icon: "⛈️" };
+    return { text: "不明", icon: "❔" };
+  }
+
+  function $(id) { return document.getElementById(id); }
+  function num(v, digits) {
+    if (typeof v !== "number" || !isFinite(v)) return "–";
+    var s = v.toFixed(digits || 0);
+    return Number(s) === 0 ? s.replace("-", "") : s; // 「-0」を「0」にする
+
+  }
+
+  var select = $("place");
+  PLACES.forEach(function (p) {
+    var o = document.createElement("option");
+    o.value = p.id;
+    o.textContent = p.name;
+    select.appendChild(o);
+  });
+
+  var saved = null;
+  try { saved = localStorage.getItem(STORAGE_KEY); } catch (e) { /* 使えなくてもよい */ }
+  if (saved && PLACES.some(function (p) { return p.id === saved; })) select.value = saved;
+
+  function currentPlace() {
+    return PLACES.filter(function (p) { return p.id === select.value; })[0] || PLACES[0];
+  }
+
+  function showMessage(text, isError) {
+    var m = $("now-message");
+    m.textContent = text;
+    m.className = isError ? "message error" : "message";
+    m.hidden = false;
+    $("now-body").hidden = true;
+  }
+
+  var requestNo = 0;
+
+  function load() {
+    var place = currentPlace();
+    var myNo = ++requestNo;
+    $("now-title").textContent = place.name + "の今の天気";
+    showMessage("読みこんでいます…", false);
+
+    var url = "https://api.open-meteo.com/v1/forecast" +
+      "?latitude=" + place.lat +
+      "&longitude=" + place.lon +
+      "&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,is_day" +
+      "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
+      "&timezone=Asia%2FTokyo&forecast_days=7&wind_speed_unit=ms";
+
+    fetch(url)
+      .then(function (res) {
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return res.json();
+      })
+      .then(function (data) {
+        if (myNo !== requestNo) return; // 古い返事は使わない
+        render(data);
+      })
+      .catch(function () {
+        if (myNo !== requestNo) return;
+        $("days").replaceChildren();
+        showMessage("天気を取ってこられませんでした。インターネットにつながっているか確かめて、「更新する」を押してください。", true);
+      });
+  }
+
+  function render(data) {
+    var c = data.current || {};
+    var d = describe(c.weather_code, c.is_day);
+    $("now-icon").textContent = d.icon;
+    $("now-temp").textContent = num(c.temperature_2m, 1) + "℃";
+    $("now-text").textContent = d.text;
+    $("f-feel").textContent = num(c.apparent_temperature, 1) + "℃";
+    $("f-hum").textContent = num(c.relative_humidity_2m) + "%";
+    $("f-wind").textContent = num(c.wind_speed_10m, 1) + " m/秒";
+    $("f-rain").textContent = num(c.precipitation, 1) + " mm";
+    $("updated").textContent = c.time
+      ? String(c.time).replace("T", " ") + " 時点のデータ"
+      : "";
+    $("now-message").hidden = true;
+    $("now-body").hidden = false;
+
+    var daily = data.daily || {};
+    var times = daily.time || [];
+    var list = $("days");
+    list.replaceChildren();
+    times.forEach(function (t, i) {
+      var parts = String(t).split("-");
+      var date = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+      var w = describe((daily.weather_code || [])[i], 1);
+      var rain = (daily.precipitation_probability_max || [])[i];
+
+      var li = document.createElement("li");
+
+      var dDate = document.createElement("span");
+      dDate.className = "d-date";
+      dDate.textContent = (i === 0 ? "今日 " : "") +
+        (date.getMonth() + 1) + "/" + date.getDate() + "(" + WEEK[date.getDay()] + ")";
+
+      var dIcon = document.createElement("span");
+      dIcon.className = "d-icon";
+      dIcon.setAttribute("aria-hidden", "true");
+      dIcon.textContent = w.icon;
+
+      var dText = document.createElement("span");
+      dText.className = "d-text";
+      dText.textContent = w.text;
+      var dRain = document.createElement("span");
+      dRain.className = "d-rain";
+      dRain.textContent = "雨や雪の確率 " + num(rain) + "%";
+      dText.appendChild(dRain);
+
+      var dTemp = document.createElement("span");
+      dTemp.className = "d-temp";
+      var max = document.createElement("span");
+      max.className = "max";
+      max.textContent = num((daily.temperature_2m_max || [])[i]) + "℃";
+      var min = document.createElement("span");
+      min.className = "min";
+      min.textContent = num((daily.temperature_2m_min || [])[i]) + "℃";
+      dTemp.appendChild(max);
+      dTemp.appendChild(document.createTextNode(" / "));
+      dTemp.appendChild(min);
+
+      li.appendChild(dDate);
+      li.appendChild(dIcon);
+      li.appendChild(dText);
+      li.appendChild(dTemp);
+      list.appendChild(li);
+    });
+  }
+
+  select.addEventListener("change", function () {
+    try { localStorage.setItem(STORAGE_KEY, select.value); } catch (e) { /* 使えなくてもよい */ }
+    load();
+  });
+  $("reload").addEventListener("click", load);
+
+  load();
+})();
+</script>
+</body>
+</html>
