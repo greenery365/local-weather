@@ -230,11 +230,16 @@
 
   var requestNo = 0;
 
-  function load() {
+  var AUTO_MS = 10 * 60 * 1000; // 10分ごとに自動で取り直す
+  var lastLoad = 0;
+
+  // quiet が true のときは、今の表示を残したまま、うしろで取り直す
+  function load(quiet) {
     var place = currentPlace();
     var myNo = ++requestNo;
+    lastLoad = Date.now();
     $("now-title").textContent = place.name + "の今の天気";
-    showMessage("読みこんでいます…", false);
+    if (!quiet) showMessage("読みこんでいます…", false);
 
     var url = "https://api.open-meteo.com/v1/forecast" +
       "?latitude=" + place.lat +
@@ -254,6 +259,7 @@
       })
       .catch(function () {
         if (myNo !== requestNo) return;
+        if (quiet) return; // 自動の取り直しが失敗したときは、前の表示を残す
         $("days").replaceChildren();
         showMessage("天気を取ってこられませんでした。インターネットにつながっているか確かめて、「更新する」を押してください。", true);
       });
@@ -329,7 +335,16 @@
     try { localStorage.setItem(STORAGE_KEY, select.value); } catch (e) { /* 使えなくてもよい */ }
     load();
   });
-  $("reload").addEventListener("click", load);
+  $("reload").addEventListener("click", function () { load(); });
+
+  // ページを見ているあいだだけ、10分ごとに取り直す
+  setInterval(function () {
+    if (!document.hidden) load(true);
+  }, AUTO_MS);
+  // 別のタブからもどってきたとき、10分以上たっていたら取り直す
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden && Date.now() - lastLoad >= AUTO_MS) load(true);
+  });
 
   load();
 })();
