@@ -1,0 +1,10 @@
+# 鍵や機密を入れるファイルは、コミットしない
+.env
+.env.*
+.dev.vars
+.dev.vars.*
+.secrets/
+
+# 道具が作るフォルダ
+node_modules/
+.wrangler/
